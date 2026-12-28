@@ -54,7 +54,56 @@ Offsets must start at zero, be monotonically nondecreasing, and end at the numbe
 
 ## Judge Aggregation JSON
 
-`scripts/aggregate_judge.py` expects a top-level `users` array. Each user record contains:
+`scripts/aggregate_judge.py` accepts either a `judges` object for a Table 2 comparison or a `users` array for IVC alone. Both modes read local records. See [Evaluation Protocol](PROTOCOL.md#table-2-judge-aggregation) for scoring and eligibility.
+
+### Table 2
+
+Use one file per dataset and baseline. The first method is the one being evaluated. The second is the baseline.
+
+```bash
+python scripts/aggregate_judge.py --input annotations.json --methods ours baseline --output scores.json
+```
+
+This minimal synthetic example contains one judge and one user. Add each additional judge under its own key inside `judges`.
+
+```json
+{
+  "judges": {
+    "judge_1": {
+      "users": [{
+        "user_id": 1,
+        "incremental_target_ids": ["T1"],
+        "p3": {
+          "ours": {"rows": [{"generation_id": "G1", "status": "ok", "quality": 2}]},
+          "baseline": {"rows": [{"generation_id": "G1", "status": "ok", "quality": 1}]}
+        },
+        "p4": {"0": {"overall": "A"}, "1": {"overall": "tie"}},
+        "p5": {
+          "ours": {
+            "0": {"candidate_order": ["G1"], "rows": [{"target_id": "T1", "status": "ok", "scores": [3]}]},
+            "1": {"candidate_order": ["G1"], "rows": [{"target_id": "T1", "status": "ok", "scores": [2]}]}
+          },
+          "baseline": {
+            "0": {"candidate_order": ["G1"], "rows": [{"target_id": "T1", "status": "ok", "scores": [2]}]},
+            "1": {"candidate_order": ["G1"], "rows": [{"target_id": "T1", "status": "ok", "scores": [2]}]}
+          }
+        }
+      }]
+    }
+  }
+}
+```
+
+- Use unique user IDs within each judge. Supply the incremental target IDs from P1 and P2, using `[]` when no target qualifies.
+- Key `p3` and `p5` by the actual method names passed to `--methods`. Keep generation IDs stable within a method across both shuffles. P3 has one quality score per caption, from 0 to 2. Uncertain rows use `"status": "uncertain"` and `"quality": null`.
+- In order `"0"` the first method is A. In order `"1"` it is B. Assign these keys according to the actual presentation, even when the requests ran in reverse order. Keep the P4 `overall` labels as displayed (`A`, `B`, `tie`, `insufficient`). Extra diagnostics are ignored.
+- Each P5 `candidate_order` lists the full P3 generation ID set exactly once. Each target row has one score from 0 to 3 per candidate in that order. Uncertain rows use `"status": "uncertain"` and `"scores": null`.
+
+The output records `methods`, `n_judges`, each judge's `cohort_users`, metric-specific `n_users` and `table2` scores, and a top-level `table2` with the panel means. The example yields `{"wr": 75, "delta_bm": 0.5, "delta_vc": 100, "delta_ivc": 100}`. Supply all five judges for the paper's panel.
+
+### IVC only
+
+For precomputed validity, retain the top-level `users` array. The original per-user output, bootstrap intervals, `--bootstrap` and `--seed` apply in this mode. Each user record contains:
 
 ```json
 {
