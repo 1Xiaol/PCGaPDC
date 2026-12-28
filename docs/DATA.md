@@ -2,26 +2,31 @@
 
 ## Overview
 
-All NumPy archives are loaded with `allow_pickle=False`. Embeddings must be finite and L2-normalized before transport training or evaluation. Boolean padding masks use `true` for padded positions.
+All NumPy archives are loaded with `allow_pickle=False`. Embeddings must be finite and L2-normalized before transport training or evaluation. The padding masks `history_mask` and `evidence_mask` use `true` for padding. The validity mask `target_valid` uses `true` for real entries.
 
 ## Transport Training NPZ
 
-`scripts/train_transport.py` reads arrays sharing the same user axis:
+Both transport variants in `scripts/train_transport.py` use the same user axis. All fields are required except `target_valid`, which can be omitted when every pair is valid.
 
 | Field | Shape | Description |
 |---|---|---|
 | `source` | `[N,K,D]` | Source samples on the unit sphere |
 | `target` | `[N,K,D]` | Paired training endpoints |
+| `target_group_ids` | `[N,K]` signed integer | One nonnegative group ID per valid target, in the same order as the paired targets |
+| `positive_group_ids` | `[N,P]` signed integer | Each user's training-positive group IDs, padded to length `P` with `-1` |
+| `target_valid` | `[N,K]` bool | `true` for a real source–target pair and `false` for padding. Defaults to all `true` |
 | `history` | `[N,H,D]` | Observed-history semantic embeddings |
 | `history_mask` | `[N,H]` bool | History padding mask |
 | `evidence` | `[N,E,D]` | Collaborative-evidence semantic embeddings |
 | `evidence_mask` | `[N,E]` bool | Evidence padding mask |
 
+Use the same group ID across both arrays and all users for the same item or duplicate caption. Each user needs at least one valid target and one nonnegative training-positive group ID. Exclude retrieved evidence and held-out evaluation labels from the training positives.
+
 The history-conditioned transport ignores the evidence arrays. They remain part of the shared contract so the same training file can be used for both transport variants.
 
 ## Source Calibration NPZ
 
-`scripts/train_source_calibration.py` reads the transport fields above plus `target_valid`:
+`scripts/train_source_calibration.py` requires `target_valid` and uses no group IDs. Its source and target counts may differ.
 
 | Field | Shape | Description |
 |---|---|---|

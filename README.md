@@ -22,13 +22,13 @@ The pretrained text encoder, language model, datasets, and trained weights are n
 
 ## Data Preparation
 
-Transport training uses a dense NPZ file containing source samples, paired targets, observed-history embeddings, collaborative-evidence embeddings, and padding masks. Source calibration uses a related NPZ file with a target-validity mask. Evaluation uses a separate NPZ file with generated embeddings and ragged history and target arrays.
+Transport training uses a dense NPZ file containing source samples, paired targets, observed-history embeddings, collaborative-evidence embeddings, and padding masks. Both transport variants also require `target_group_ids` and `positive_group_ids` for multi-positive context InfoNCE. Source calibration uses a separate NPZ file with a required target-validity mask and no group IDs. Evaluation uses a separate NPZ file with generated embeddings and ragged history and target arrays.
 
 Public optimization parameters are stored in `configs/training/method.json`. Run-specific budgets, seeds, and runtime controls are supplied explicitly on the command line and are not embedded in the public method configuration.
 
 See [docs/DATA.md](docs/DATA.md) for the complete array contracts.
 
-Pack individual NPY arrays into a validated NPZ contract:
+Run the following command to pack transport training arrays when all source–target pairs are valid.
 
 ```bash
 python scripts/prepare_arrays.py \
@@ -36,11 +36,15 @@ python scripts/prepare_arrays.py \
   --output data/train_episodes.npz \
   --array source=data/source.npy \
   --array target=data/target.npy \
+  --array target_group_ids=data/target_group_ids.npy \
+  --array positive_group_ids=data/positive_group_ids.npy \
   --array history=data/history.npy \
   --array history_mask=data/history_mask.npy \
   --array evidence=data/evidence.npy \
   --array evidence_mask=data/evidence_mask.npy
 ```
+
+For padded pairs, add `--array target_valid=data/target_valid.npy` to the command. Set `target_valid` to `true` for real pairs and `false` for padding. See the [transport array definitions](docs/DATA.md#transport-training-npz) for shapes and group ID conventions.
 
 ## Train Conditional Transport
 
