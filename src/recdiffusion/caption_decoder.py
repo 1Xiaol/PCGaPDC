@@ -76,16 +76,52 @@ class EmbeddingConditionedCaptionDecoder(nn.Module):
             "after_soft_prefix_ids", torch.tensor(list(after_soft_prefix_ids), dtype=torch.long)
         )
 
+    def _prefix_embeddings(self, latent: torch.Tensor) -> torch.Tensor:
+        """Use the same fixed framing and learned continuous prefix in both paths."""
+        embedding_layer = self.language_model.get_input_embeddings()
+        before = embedding_layer(self.before_soft_prefix_ids).unsqueeze(0).expand(len(latent), -1, -1)
+        after = embedding_layer(self.after_soft_prefix_ids).unsqueeze(0).expand(len(latent), -1, -1)
+        return torch.cat((before, self.mapper(latent).to(before.dtype), after), dim=1)
+
+    @torch.inference_mode()
+    def generate(
+        self,
+        latent: torch.Tensor,
+        *,
+        max_new_tokens: int,
+        eos_token_id: int,
+        pad_token_id: int,
+        repetition_penalty: float = 1.05,
+    ) -> torch.Tensor:
+        """Greedily generate one sequence of caption token IDs per semantic sample."""
+        if self.training:
+            raise RuntimeError("call decoder.eval() before caption generation")
+        if latent.ndim != 2 or not len(latent):
+            raise ValueError("expected a nonempty [samples, dimension] latent batch")
+        if max_new_tokens < 1 or not math.isfinite(repetition_penalty) or repetition_penalty <= 0:
+            raise ValueError("max_new_tokens and repetition_penalty must be positive")
+        inputs = self._prefix_embeddings(latent)
+        return self.language_model.generate(
+            inputs_embeds=inputs,
+            attention_mask=torch.ones(inputs.shape[:2], dtype=torch.long, device=inputs.device),
+            do_sample=False,
+            num_beams=1,
+            num_return_sequences=1,
+            max_new_tokens=max_new_tokens,
+            repetition_penalty=repetition_penalty,
+            eos_token_id=eos_token_id,
+            pad_token_id=pad_token_id,
+            use_cache=True,
+            return_dict_in_generate=False,
+        )
+
     def forward(
         self, latent: torch.Tensor, caption_ids: torch.Tensor, caption_mask: torch.Tensor
     ) -> torch.Tensor:
-        embedding_layer = self.language_model.get_input_embeddings()
-        token_embeddings = embedding_layer(caption_ids)
-        prefix = self.mapper(latent).to(token_embeddings.dtype)
-        before = embedding_layer(self.before_soft_prefix_ids).unsqueeze(0).expand(len(caption_ids), -1, -1)
-        after = embedding_layer(self.after_soft_prefix_ids).unsqueeze(0).expand(len(caption_ids), -1, -1)
-        inputs = torch.cat((before, prefix, after, token_embeddings), dim=1)
-        framing_length = before.shape[1] + PREFIX_TOKENS + after.shape[1]
+        prefix = self._prefix_embeddings(latent)
+        token_embeddings = self.language_model.get_input_embeddings()(caption_ids)
+        inputs = torch.cat((prefix, token_embeddings), dim=1)
+        framing_length = prefix.shape[1]
         framing_mask = torch.ones(
             (len(caption_ids), framing_length), dtype=caption_mask.dtype, device=caption_mask.device
         )
@@ -169,7 +205,10 @@ def caption_decoder_training_loss(
     }
 
 
-def attach_qwen35_lora(model_name_or_path: str) -> nn.Module:
+def attach_qwen35_lora(
+    model_name_or_path: str, *, dtype: torch.dtype = torch.bfloat16,
+    local_files_only: bool = False, trust_remote_code: bool = True,
+) -> nn.Module:
     """Load a user-supplied Qwen3.5 model and attach the formal LoRA modules."""
     try:
         from peft import LoraConfig, TaskType, get_peft_model
@@ -177,7 +216,7 @@ def attach_qwen35_lora(model_name_or_path: str) -> nn.Module:
     except ImportError as error:
         raise RuntimeError("install the optional 'caption-decoder' dependencies") from error
     model = AutoModelForCausalLM.from_pretrained(
-        model_name_or_path, trust_remote_code=True, torch_dtype=torch.bfloat16
+        model_name_or_path, trust_remote_code=trust_remote_code, local_files_only=local_files_only, dtype=dtype
     )
     model.requires_grad_(False)
     config = LoraConfig(

@@ -108,6 +108,24 @@ python scripts/generate_embeddings.py \
 
 The reusable transport, source-calibration, and caption-decoder modules are documented in [docs/METHOD_COMPONENTS.md](docs/METHOD_COMPONENTS.md).
 
+## Generate Video Captions
+
+Install the `caption-decoder` extra and supply a local Qwen3.5 model directory with its tokenizer and a compatible trained decoder checkpoint. The decoder uses greedy decoding with a shared token frame around each continuous prefix. It reads only `user_id` and `generated` from the preceding step. User IDs are used only to group the output.
+
+```bash
+python scripts/generate_captions.py \
+  --input outputs/generated_embeddings.npz \
+  --base-model <QWEN_MODEL_PATH> \
+  --decoder <DECODER_CHECKPOINT> \
+  --max-new-tokens <MAX_NEW_TOKENS> \
+  --batch-size <BATCH_SIZE> \
+  --output outputs/generated_captions.jsonl
+```
+
+The checkpoint is a `torch.save` dictionary with `schema` set to `caption-decoder-v1`, `mapper` from the trained prefix mapper's `state_dict()`, `lora` from `peft.get_peft_model_state_dict(model, save_embedding_layers=False)`, and the fixed training-time token ID lists `before_soft_prefix_ids` and `after_soft_prefix_ids`. The model and weights are supplied locally.
+
+For `generated` of shape `[N,K,D]`, the output contains one JSON line per user with `user_id` and a `captions` list of length `K`. User order, sample order, duplicates and empty captions are preserved. Use `--repetition-penalty` to override the default of 1.05.
+
 ## Calibrate the Evaluation Kernel
 
 Calibrate a dataset-specific chordal Gaussian-RBF bandwidth using Train item embeddings only:
