@@ -16,7 +16,10 @@ from recdiffusion.data import (
 
 
 REQUIRED = {
-    "transport": {"source", "target", "history", "history_mask", "evidence", "evidence_mask"},
+    "transport": {
+        "source", "target", "history", "history_mask", "evidence", "evidence_mask",
+        "target_group_ids", "positive_group_ids",
+    },
     "source-calibration": {
         "source",
         "target",
@@ -45,7 +48,14 @@ VALIDATORS = {
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser()
+    parser = argparse.ArgumentParser(
+        epilog=(
+            "Transport requires target_group_ids [N,K] aligned with the paired targets and "
+            "positive_group_ids [N,P] for training positives only (-1 padding). Use shared "
+            "integer IDs for identical items or duplicate captions. For padded pairs, also "
+            "supply target_valid [N,K] (boolean, true for real pairs)."
+        )
+    )
     parser.add_argument("--schema", choices=sorted(REQUIRED), required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument(
@@ -63,9 +73,10 @@ def main() -> None:
         if not separator or not name or name in paths:
             raise ValueError(f"invalid or duplicate --array entry: {entry}")
         paths[name] = Path(raw_path)
-    if set(paths) != REQUIRED[args.schema]:
-        missing = sorted(REQUIRED[args.schema] - set(paths))
-        extra = sorted(set(paths) - REQUIRED[args.schema])
+    optional = {"target_valid"} if args.schema == "transport" else set()
+    missing = sorted(REQUIRED[args.schema] - set(paths))
+    extra = sorted(set(paths) - REQUIRED[args.schema] - optional)
+    if missing or extra:
         raise ValueError(f"array fields differ; missing={missing}, extra={extra}")
 
     arrays = {}

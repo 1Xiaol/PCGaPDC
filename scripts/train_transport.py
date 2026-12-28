@@ -10,7 +10,7 @@ from pathlib import Path
 import torch
 
 from recdiffusion.checkpoints import save_transport
-from recdiffusion.data import load_training_npz
+from recdiffusion.data import build_positive_mask, load_training_npz
 from recdiffusion.io import read_json
 from recdiffusion.transport import TransportConfig, build_transport, parameter_groups
 from recdiffusion.training import rectified_flow_loss
@@ -63,7 +63,9 @@ def main() -> None:
     parser.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
     args = parser.parse_args()
 
-    arrays = load_training_npz(args.input)
+    arrays = load_training_npz(args.input, require_groups=True)
+    target_groups = arrays.pop("target_group_ids")
+    positive_groups = arrays.pop("positive_group_ids")
     device = torch.device(args.device)
     route, model_config = load_model_config(args.model_config)
     training_config = load_training_config(args.training_config)
@@ -85,9 +87,12 @@ def main() -> None:
     generator = torch.Generator().manual_seed(args.seed)
     users = len(arrays["source"])
     for update in range(args.updates):
-        index = torch.randint(users, (args.batch_size,), generator=generator)
+        index = torch.randint(users, (args.batch_size,), generator=generator).numpy()
+        positive_mask = build_positive_mask(
+            target_groups[index], positive_groups[index], arrays["target_valid"][index]
+        )
         batch = {
-            name: torch.from_numpy(values[index.numpy()]).to(device)
+            name: torch.from_numpy(values[index]).to(device)
             for name, values in arrays.items()
         }
         losses = rectified_flow_loss(
@@ -98,6 +103,8 @@ def main() -> None:
             batch["history_mask"],
             batch["evidence"],
             batch["evidence_mask"],
+            target_valid=batch["target_valid"],
+            positive_mask=torch.from_numpy(positive_mask).to(device),
             context_weight=float(train["info_nce_weight"]),
         )
         optimizer.zero_grad(set_to_none=True)

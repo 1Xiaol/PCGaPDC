@@ -34,8 +34,14 @@ def _validate_conditioning(result: dict[str, np.ndarray], users: int, dimension:
         _require_unit_rows(values_name, values, mask)
 
 
-def load_training_npz(path: str | Path) -> dict[str, np.ndarray]:
-    """Load dense padded arrays used by ``scripts/train_transport.py``."""
+def load_training_npz(path: str | Path, *, require_groups: bool = False) -> dict[str, np.ndarray]:
+    """Load pre-paired transport episodes. Legacy archives can be read without groups.
+
+    target_group_ids [N,K] follows the paired target order. positive_group_ids
+    [N,P] contains each user's training-positive caption groups, padded with -1.
+    Use the same nonnegative group ID for all occurrences of the same item or
+    duplicate caption. Do not include retrieved evidence or evaluation labels.
+    """
     required = {
         "source",
         "target",
@@ -45,6 +51,11 @@ def load_training_npz(path: str | Path) -> dict[str, np.ndarray]:
         "evidence_mask",
     }
     with np.load(Path(path), allow_pickle=False) as archive:
+        groups = {"target_group_ids", "positive_group_ids"}
+        if require_groups or groups.intersection(archive.files):
+            required.update(groups)
+        if "target_valid" in archive.files:
+            required.add("target_valid")
         missing = required - set(archive.files)
         if missing:
             raise ValueError(f"missing training arrays: {sorted(missing)}")
@@ -52,10 +63,36 @@ def load_training_npz(path: str | Path) -> dict[str, np.ndarray]:
     source, target = result["source"], result["target"]
     if source.ndim != 3 or source.shape != target.shape or len(source) == 0:
         raise ValueError("source and target must share nonempty [users, samples, dimension] axes")
-    _require_unit_rows("source", source)
-    _require_unit_rows("target", target)
+    if "target_valid" not in result:
+        result["target_valid"] = np.ones(target.shape[:2], dtype=bool)
+    valid = result["target_valid"]
+    if valid.dtype != np.bool_ or valid.shape != target.shape[:2]:
+        raise ValueError("target_valid must be boolean and match the paired sample axes")
+    if not valid.any(axis=1).all():
+        raise ValueError("every user needs at least one valid target")
+    _require_unit_rows("source", source, ~valid)
+    _require_unit_rows("target", target, ~valid)
+    if "target_group_ids" in result:
+        targets = result["target_group_ids"]
+        known = result["positive_group_ids"]
+        if targets.shape != valid.shape or targets.dtype.kind != "i" or (targets[valid] < 0).any():
+            raise ValueError("target_group_ids must give a nonnegative integer for each valid target")
+        if known.ndim != 2 or len(known) != len(source) or known.dtype.kind != "i":
+            raise ValueError("positive_group_ids must be a signed integer matrix with one row per user")
+        if (known < -1).any() or not (known >= 0).any(axis=1).all():
+            raise ValueError("each user needs training-positive group IDs with -1 for padding")
     _validate_conditioning(result, len(source), source.shape[-1])
     return result
+
+
+def build_positive_mask(
+    target_group_ids: np.ndarray, positive_group_ids: np.ndarray, target_valid: np.ndarray
+) -> np.ndarray:
+    """Match each valid target against every sampled user's training positives."""
+    queries = target_group_ids[target_valid]
+    # Masked training targets are also positives, including for repeated queries.
+    known = np.concatenate((positive_group_ids, np.where(target_valid, target_group_ids, -1)), axis=1)
+    return np.stack([np.isin(queries, row[row >= 0]) for row in known])
 
 
 def load_source_calibration_npz(path: str | Path) -> dict[str, np.ndarray]:
