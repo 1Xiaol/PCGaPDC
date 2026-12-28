@@ -22,7 +22,7 @@ The pretrained text encoder, language model, datasets, and trained weights are n
 
 ## Data Preparation
 
-Transport training uses a dense NPZ file containing source samples, paired targets, observed-history embeddings, collaborative-evidence embeddings, and padding masks. Both transport variants also require `target_group_ids` and `positive_group_ids` for multi-positive context InfoNCE. Source calibration uses a separate NPZ file with a required target-validity mask and no group IDs. Evaluation uses a separate NPZ file with generated embeddings and ragged history and target arrays.
+Transport training uses a dense NPZ file containing source samples, paired targets, observed-history embeddings, collaborative-evidence embeddings, and padding masks. Both transport variants also require `target_group_ids` and `positive_group_ids` for multi-positive context InfoNCE. Source calibration uses a separate NPZ file with a required target-validity mask and no group IDs. Evaluation uses a separate NPZ file with re-encoded generated captions and ragged history and target arrays.
 
 Public optimization parameters are stored in `configs/training/method.json`. Run-specific budgets, seeds, and runtime controls are supplied explicitly on the command line and are not embedded in the public method configuration.
 
@@ -100,7 +100,7 @@ python scripts/train_source_calibration.py \
 
 The public method configuration contains the paper-level transport and source-calibration settings. It intentionally does not contain run-specific update counts, seeds, selected checkpoints, or dataset-specific tuning outcomes.
 
-Generate semantic samples for caption decoding or embedding evaluation:
+Generate semantic samples for caption decoding.
 
 ```bash
 python scripts/generate_embeddings.py \
@@ -141,7 +141,9 @@ recdiffusion calibrate-bandwidth \
   --output outputs/bandwidth.json
 ```
 
-## Evaluate Generated Embeddings
+## Evaluate Generated Captions
+
+For Table 1, re-encode the captions in `outputs/generated_captions.jsonl` with the same frozen Chinese-CLIP text encoder used for histories and held-out targets. L2-normalize the resulting embeddings and store them in the `generated` field of [`data/evaluation.npz`](docs/DATA.md#embedding-evaluation-npz).
 
 ```bash
 recdiffusion evaluate \

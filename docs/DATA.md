@@ -40,9 +40,11 @@ Every user must have at least one valid target. The evaluator ignores padded tar
 
 ## Generation NPZ
 
-`scripts/generate_embeddings.py` reads `user_id`, `source`, `history`, `history_mask`, `evidence`, and `evidence_mask`, and writes `user_id` plus `generated` arrays. The generated file can be combined with the ragged history and target arrays to form the evaluation contract.
+`scripts/generate_embeddings.py` reads `user_id`, `source`, `history`, `history_mask`, `evidence`, and `evidence_mask`. Its output contains `user_id` and `generated`, where `generated` holds the transport endpoints $z$. Pass this file to `scripts/generate_captions.py` to decode each endpoint into a caption $\widehat{X}$.
 
 ## Embedding Evaluation NPZ
+
+For Table 1, re-encode every decoded caption with the same frozen Chinese-CLIP text encoder used for history and held-out targets. L2-normalize the embeddings and store $e(\widehat{X})$ in the evaluation file's `generated` array. Preserve user and sample order, including duplicates. Copying the transport endpoints directly would skip caption decoding and re-encoding.
 
 `recdiffusion evaluate` reads:
 
